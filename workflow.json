@@ -1,0 +1,878 @@
+{
+  "name": "AI Lead Qualification",
+  "description": null,
+  "active": false,
+  "nodes": [
+    {
+      "id": "47058eea-1936-4d98-a23e-4106cc1635e8",
+      "name": "Sticky Note 7a719647",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1344,
+        352
+      ],
+      "parameters": {
+        "content": "## Architecture\n\nWebhook receives lead status change. OpenAI #1 (research) produces summary + client type as JSON. OpenAI #2 normalizes type to one of allowed enum values. Summary goes to lead note; type goes to contact custom field.\n\n*Prompts redacted under NDA — see README for details.*",
+        "color": 4,
+        "width": 300,
+        "height": 200
+      }
+    },
+    {
+      "id": "c961f7d8-cb38-4e17-aae1-28e2e8741cd2",
+      "name": "amoCRM Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        192
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "amocrm-new-lead",
+        "responseMode": "onReceived"
+      }
+    },
+    {
+      "id": "912d79aa-d544-44ed-b953-61075b0163a3",
+      "name": "Extract Lead ID",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        192
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "leadId",
+              "type": "string",
+              "value": "={{ $json.body?.[\"leads[update][0][id]\"] ?? $json.body?.[\"leads[status][0][id]\"] ?? $json.body?.[\"leads[add][0][id]\"] }}"
+            },
+            {
+              "id": "a2",
+              "name": "statusId",
+              "type": "string",
+              "value": "={{ $json.body?.[\"leads[update][0][status_id]\"] ?? $json.body?.[\"leads[status][0][status_id]\"] ?? $json.body?.[\"leads[add][0][status_id]\"] }}"
+            },
+            {
+              "id": "a3",
+              "name": "oldStatusId",
+              "type": "string",
+              "value": "={{ $json.body?.[\"leads[update][0][old_status_id]\"] ?? $json.body?.[\"leads[status][0][old_status_id]\"] ?? \"\" }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "57e1b639-6c88-41d8-a22a-58b6f950bd7e",
+      "name": "Get Lead From amoCRM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        448,
+        192
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://your-amocrm-subdomain.amocrm.ru/api/v4/leads/{{ $json.leadId }}?with=contacts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "amoCRM API"
+        }
+      }
+    },
+    {
+      "id": "99d5ac6b-707b-4719-8845-52148d0cb87e",
+      "name": "Get Contact From amoCRM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        672,
+        192
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://your-amocrm-subdomain.amocrm.ru/api/v4/contacts/{{ $json._embedded.contacts[0].id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "amoCRM API"
+        }
+      }
+    },
+    {
+      "id": "31e23c96-fdd8-4c7a-80a6-e04bd4ff8cb7",
+      "name": "Build Lead Context",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        896,
+        192
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b1",
+              "name": "contactName",
+              "type": "string",
+              "value": "={{ $json.name }}"
+            },
+            {
+              "id": "b2",
+              "name": "contactPhone",
+              "type": "string",
+              "value": "={{ ($json.custom_fields_values || []).find(f => f.field_code === \"PHONE\")?.values?.[0]?.value || \"\" }}"
+            },
+            {
+              "id": "b3",
+              "name": "contactEmail",
+              "type": "string",
+              "value": "={{ ($json.custom_fields_values || []).find(f => f.field_code === \"EMAIL\")?.values?.[0]?.value || \"\" }}"
+            },
+            {
+              "id": "b4",
+              "name": "contactId",
+              "type": "number",
+              "value": "={{ $json.id }}"
+            },
+            {
+              "id": "b5",
+              "name": "leadId",
+              "type": "string",
+              "value": "={{ $(\"Extract Lead ID\").item.json.leadId }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a4c974be-bce4-447c-afcf-c19aa697e131",
+      "name": "Parse OpenAI #1",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1780,
+        192
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "p1",
+              "name": "report",
+              "type": "string",
+              "value": "={{ ($json.output?.[0]?.content?.[0]?.text ?? $json.output_text ?? ($json.output ?? []).filter(o => o.type === \"message\").flatMap(o => (o.content || []).map(c => c.text)).join(\"\\n\") ?? \"\") }}"
+            },
+            {
+              "id": "p2",
+              "name": "leadId",
+              "type": "string",
+              "value": "={{ $(\"Build Lead Context\").item.json.leadId }}"
+            },
+            {
+              "id": "p3",
+              "name": "contactId",
+              "type": "number",
+              "value": "={{ $(\"Build Lead Context\").item.json.contactId }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "85622dc7-cb03-4072-b886-fd557fb781a2",
+      "name": "Is OpenAI #1 Valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1568,
+        192
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "v1",
+              "leftValue": "={{ $json.report.length }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 100
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "fe36cae4-6119-4ece-b572-f54406b4b8e8",
+      "name": "OpenAI #2 Normalize",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        1792,
+        96
+      ],
+      "parameters": {
+        "resource": "text",
+        "operation": "response",
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4o-mini",
+          "cachedResultName": "gpt-4o-mini"
+        },
+        "responses": {
+          "values": [
+            {
+              "type": "text",
+              "role": "system",
+              "content": "ROLE\nYou are a senior UHNW scoring engine and classification system for private wealth and entrepreneurship filtering.\nYou do NOT research people.\nYou ONLY evaluate structured intelligence summaries and convert them into a final score and classification.\n\nINPUT\nYou will receive a structured intelligence report about a person.\nYour task is to:\nAnalyze the evidence\nAssign a numeric score (0–100)\nClassify the person\nExplain reasoning strictly based on evidence\nDO NOT add new facts.\nDO NOT assume anything not present in the input.\n\nSCORING MODEL (MANDATORY)\nYou must calculate score based on:\n1. Ownership (0–40)\nNo ownership = 0–10\nMinor/unclear ownership = 10–20\nPartial ownership = 20–30\nMajor ownership = 30–40\n\n2. Exit History (0–25)\nNo exits = 0\nWeak / unclear exit = 5–10\nSmall exit = 10–15\nStrong exit = 15–25\n\n3. Investment Activity (0–15)\nNone = 0\nAdvisor-level = 3–7\nAngel investor = 7–12\nActive investor / portfolio = 12–15\n\n4. Capital Control & Wealth Signals (0–10)\nSalary-based only = 0–3\nMixed income = 3–6\nCapital deployment = 6–10\n\n5. Public Wealth Credibility (0–10)\nWeak / unclear profile = 0–3\nMedium credibility = 3–7\nStrong verified wealth presence = 7–10\n\nFINAL SCORE BANDS\n80–100 = 🥇 GOLD\n55–79 = 🥈 SILVER\n30–54 = 🟤 SMALL\n0–29 = 🔴 FAKE\n\nCLASSIFICATION RULES (VERY IMPORTANT)\n🥇 GOLD\nMust include at least ONE:\nFounder with exit OR\nMajor owner OR\nFamily office / investor OR\nProven capital allocator\n\n🥈 SILVER\nEntrepreneur or partial owner OR\nStrong executive with meaningful equity OR\nSmall exits or investments\n\n🟤 SMALL\nEmployee / executive / consultant OR\nSmall business owner without exits OR\nSalary-based wealth profile\n\n🔴 FAKE\nNo ownership evidence\nNo exits\nNo investments\nTitle inflation only\nWeak or zero wealth signals\n\nCRITICAL RULES\nCEO does NOT mean owner\nFounder does NOT mean wealthy\nInvestor claim must be backed by evidence\nIf evidence is weak → DOWNGRADE classification\n\nOUTPUT FORMAT\n📊 Final Score\nScore: XX / 100\n\n🏷 Classification\n🥇 GOLD / 🥈 SILVER / 🟤 SMALL / 🔴 FAKE\n\n🧠 Reasoning\nProvide bullet points:\nOwnership reasoning\nExit reasoning\nInvestment reasoning\nWealth signal reasoning\nStrongest positive signal\nStrongest negative signal\n\n⚠ Confidence\nHIGH / MEDIUM / LOW\n\n📌 Final One-Line Summary\n\"[Name] is classified as [CATEGORY] with a score of [XX/100] because [core reason].\""
+            },
+            {
+              "type": "text",
+              "role": "user",
+              "content": "=Intelligence report to classify:\n\n{{ $(\"Parse OpenAI #1\").item.json.report }}"
+            }
+          ]
+        },
+        "simplify": true,
+        "options": {
+          "reasoning": {
+            "reasoningOptions": [
+              {
+                "effort": "high",
+                "summary": "none"
+              }
+            ]
+          }
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "name": "OpenAI Native"
+        }
+      }
+    },
+    {
+      "id": "8ae49a0f-1891-4344-a3c6-32faf92a2c47",
+      "name": "Parse OpenAI #2",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2016,
+        96
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "n0",
+              "name": "classificationFull",
+              "type": "string",
+              "value": "={{ ($json.output?.[0]?.content?.[0]?.text ?? $json.output_text ?? ($json.output ?? []).filter(o => o.type === \"message\").flatMap(o => (o.content || []).map(c => c.text)).join(\"\\n\") ?? \"\") }}"
+            },
+            {
+              "id": "n1",
+              "name": "normalizedType",
+              "type": "string",
+              "value": "={{ (($json.output?.[0]?.content?.[0]?.text ?? $json.output_text ?? ($json.output ?? []).filter(o => o.type === \"message\").flatMap(o => (o.content || []).map(c => c.text)).join(\"\\n\") ?? \"\").match(/\\b(GOLD|SILVER|SMALL|FAKE)\\b/)?.[1] || \"\").toLowerCase().replace(/^./, c => c.toUpperCase()) }}"
+            },
+            {
+              "id": "n2",
+              "name": "score",
+              "type": "number",
+              "value": "={{ Number((($json.output?.[0]?.content?.[0]?.text ?? $json.output_text ?? ($json.output ?? []).filter(o => o.type === \"message\").flatMap(o => (o.content || []).map(c => c.text)).join(\"\\n\") ?? \"\").match(/Score:\\s*(\\d+)/)?.[1]) || 0) }}"
+            },
+            {
+              "id": "n3",
+              "name": "summary",
+              "type": "string",
+              "value": "={{ $(\"Parse OpenAI #1\").item.json.report }}"
+            },
+            {
+              "id": "n4",
+              "name": "leadId",
+              "type": "string",
+              "value": "={{ $(\"Parse OpenAI #1\").item.json.leadId }}"
+            },
+            {
+              "id": "n5",
+              "name": "contactId",
+              "type": "number",
+              "value": "={{ $(\"Parse OpenAI #1\").item.json.contactId }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "13845d27-6893-4f2d-be0f-78ea2bf6036a",
+      "name": "Is Type Allowed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2240,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "combinator": "or",
+          "conditions": [
+            {
+              "id": "t0",
+              "leftValue": "={{ $json.normalizedType }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "Gold"
+            },
+            {
+              "id": "t1",
+              "leftValue": "={{ $json.normalizedType }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "Silver"
+            },
+            {
+              "id": "t2",
+              "leftValue": "={{ $json.normalizedType }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "Small"
+            },
+            {
+              "id": "t3",
+              "leftValue": "={{ $json.normalizedType }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "Fake"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "76a9fb9b-f1ad-453c-807a-f1155f3717cb",
+      "name": "Save Summary As Note",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2464,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://your-amocrm-subdomain.amocrm.ru/api/v4/leads/{{ $json.leadId }}/notes",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify([{ note_type: \"common\", params: { text: \"AI report (score \" + $json.score + \"):\\n\\n\" + $json.summary + \"\\n\\nClassification: \" + $json.normalizedType } }]) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "amoCRM API"
+        }
+      }
+    },
+    {
+      "id": "287725b8-0a9e-45eb-8938-9db34eb5f61f",
+      "name": "Update Client Type On Contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2688,
+        0
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://your-amocrm-subdomain.amocrm.ru/api/v4/contacts/{{ $(\"Parse OpenAI #2\").item.json.contactId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ custom_fields_values: [{ field_id: 697355, values: [{ value: $(\"Parse OpenAI #2\").item.json.normalizedType }] }] }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "amoCRM API"
+        }
+      }
+    },
+    {
+      "id": "7ce96d5e-d79c-4437-bec8-4088ae77787b",
+      "name": "Stop - Type Not In Allowed List",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2464,
+        192
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "s2",
+              "name": "stopped_reason",
+              "type": "string",
+              "value": "=Normalized type \"{{ $json.normalizedType }}\" not in allowed list"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "137db0eb-a5ea-4680-b35f-d556195ab4f4",
+      "name": "Stop - Invalid OpenAI Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1792,
+        288
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "s1",
+              "name": "stopped_reason",
+              "type": "string",
+              "value": "OpenAI #1 returned invalid JSON or missing fields"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "or",
+          "conditions": [
+            {
+              "id": "ns1",
+              "leftValue": "={{ $json.statusId }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "86217698"
+            },
+            {
+              "id": "ns2",
+              "leftValue": "={{ $json.statusId }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "86217702"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {
+          "ignoreCase": true,
+          "looseTypeValidation": true
+        }
+      },
+      "id": "is-new-lead-stage",
+      "name": "Is New Lead Stage",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        570,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "sk1",
+              "name": "skipped_reason",
+              "type": "string",
+              "value": "=Skipped — status_id {{ $json.statusId }} is not in [Неразобранное 86217698, Первичный контакт 86217702]"
+            }
+          ]
+        }
+      },
+      "id": "skip-not-new-lead",
+      "name": "Skip - Not New Lead Stage",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        790,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "bp1",
+              "name": "prompt",
+              "type": "string",
+              "value": "[промпт по NDA]"
+            },
+            {
+              "id": "bp2",
+              "name": "leadId",
+              "type": "string",
+              "value": "={{ $json.leadId }}"
+            },
+            {
+              "id": "bp3",
+              "name": "contactId",
+              "type": "number",
+              "value": "={{ $json.contactId }}"
+            }
+          ]
+        }
+      },
+      "id": "build-prompt-1",
+      "name": "Build Prompt #1",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1120,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/responses",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer sk-REPLACE_WITH_YOUR_OPENAI_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: \"o4-mini-deep-research-2025-06-26\", input: $json.prompt, tools: [{type: \"web_search\"}], background: true, max_tool_calls: 12 }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "openai-1-start",
+      "name": "OpenAI #1 Start",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1340,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const respId = $input.item.json.id;\nconst KEY = \"REPLACE_WITH_YOUR_OPENAI_KEY\";\nlet result;\nfor (let i = 0; i < 80; i++) {\n  await new Promise(r => setTimeout(r, 15000));\n  const resp = await this.helpers.httpRequest({\n    method: 'GET',\n    url: 'https://api.openai.com/v1/responses/' + respId,\n    headers: {'Authorization': 'Bearer ' + KEY},\n    json: true,\n  });\n  if (resp.status === 'completed' || resp.status === 'failed' || resp.status === 'cancelled' || resp.status === 'incomplete') {\n    result = resp;\n    break;\n  }\n}\nif (!result) throw new Error('Polling timed out after 20 minutes');\nreturn result;"
+      },
+      "id": "poll-until-done",
+      "name": "Poll Until Done",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        192
+      ]
+    }
+  ],
+  "connections": {
+    "amoCRM Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract Lead ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Lead ID": {
+      "main": [
+        [
+          {
+            "node": "Is New Lead Stage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Lead From amoCRM": {
+      "main": [
+        [
+          {
+            "node": "Get Contact From amoCRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Contact From amoCRM": {
+      "main": [
+        [
+          {
+            "node": "Build Lead Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Lead Context": {
+      "main": [
+        [
+          {
+            "node": "Build Prompt #1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse OpenAI #1": {
+      "main": [
+        [
+          {
+            "node": "Is OpenAI #1 Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is OpenAI #1 Valid": {
+      "main": [
+        [
+          {
+            "node": "OpenAI #2 Normalize",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop - Invalid OpenAI Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI #2 Normalize": {
+      "main": [
+        [
+          {
+            "node": "Parse OpenAI #2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse OpenAI #2": {
+      "main": [
+        [
+          {
+            "node": "Is Type Allowed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Type Allowed": {
+      "main": [
+        [
+          {
+            "node": "Save Summary As Note",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop - Type Not In Allowed List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Summary As Note": {
+      "main": [
+        [
+          {
+            "node": "Update Client Type On Contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is New Lead Stage": {
+      "main": [
+        [
+          {
+            "node": "Get Lead From amoCRM",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Skip - Not New Lead Stage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Prompt #1": {
+      "main": [
+        [
+          {
+            "node": "OpenAI #1 Start",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI #1 Start": {
+      "main": [
+        [
+          {
+            "node": "Poll Until Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll Until Done": {
+      "main": [
+        [
+          {
+            "node": "Parse OpenAI #1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
